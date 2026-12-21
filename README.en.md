@@ -1,5 +1,7 @@
 # karingbee-local
 
+> Agents: read [maintenance guidance](docs/AGENTS.md) and [operating constraints](AGENTS.md). Never reboot the host server or router.
+
 A local replacement for the UBPet vendor cloud of the **KaringBee C10** smart
 litter box (`apis-ru.airrobo-home.com`). One Python process answers DNS, REST
 and MQTT/IM, decodes the box's visit reports, and feeds them to
