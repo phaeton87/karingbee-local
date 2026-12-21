@@ -1,0 +1,23 @@
+{
+  "server_ip": "192.168.1.10",
+  "router_ip": "192.168.1.1",
+  "device_ip": "192.168.1.100",
+  "lotok_container_ip": "172.25.0.2",
+
+  "serial": "AA000000000000000",
+  "user_uid": 100001,
+  "device_uid": 100002,
+  "wifi_name": "MyWiFi",
+  "gmt_timezone": "GMT+03:00",
+  "timezone_offset_seconds": 10800,
+
+  "cats": [
+    {"catInfoId": 1001, "userId": 100001, "nickname": "Cat", "weight": 4.1, "baseWeight": 4.1, "isSure": 1},
+    {"catInfoId": 1002, "userId": 100001, "nickname": "Second", "weight": 4.3, "baseWeight": 4.3, "isSure": 1}
+  ],
+
+  "state_path": "/opt/lotok-local/state.json",
+  "log_path": "/opt/lotok-local/monitor.log",
+  "cert_path": "/opt/lotok-local/cert.pem",
+  "key_path": "/opt/lotok-local/key.pem"
+}

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Entware init script for /opt/watch.sh (Keenetic).
+# Put this file into /opt/etc/init.d/ as S56lotok-watch and chmod +x.
+case "$1" in
+  start) nohup /opt/watch.sh >/tmp/watch.log 2>&1 & ;;
+  stop) kill $(pidof -x watch.sh) 2>/dev/null ;;
+  restart) "$0" stop; "$0" start ;;
+  *) echo "usage: $0 {start|stop|restart}" ;;
+esac
