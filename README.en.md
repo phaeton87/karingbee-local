@@ -3,7 +3,7 @@
 A local replacement for the UBPet vendor cloud of the **KaringBee C10** smart
 litter box (`apis-ru.airrobo-home.com`). One Python process answers DNS, REST
 and MQTT/IM, decodes the box's visit reports, and feeds them to
-[lotok](https://github.com/phaeton87/lotok) 2.0.14 (web UI + Android + FastAPI).
+lotok 2.0.14 (separate web UI + Android + FastAPI client).
 
 After setup the litter box never talks to the internet: everything goes to
 your own server.
