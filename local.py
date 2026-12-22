@@ -256,17 +256,13 @@ def parse_1025(dec):
 OPEN_VISIT = {"cid": None, "weight": None, "cat": None, "t0": None}
 
 
-def choose_cat(cat_id, weight):
-    """Кот из поля 6 (catInfoId) отчёта; вес — только запасной вариант.
+def choose_cat(weight):
+    """Выбрать кота по весу: ближайший baseWeight из cat/info.
 
-    Лоток присылает в поле 6 catInfoId из cat/info; в наблюдениях оно
-    различается для разных котов. Раньше код его игнорировал и выбирал
-    ближайший baseWeight, что путало котов с похожим весом.
+    Поле 6 (catInfoId) для этого не используем: в наблюдениях оно не всегда
+    согласовывалось с ручными назначениями, а при похожем весе возможна
+    ошибка — её исправляют вручную в lotok.
     """
-    if cat_id is not None:
-        for c in CATS:
-            if str(c.get("catInfoId")) == str(cat_id):
-                return c.get("catInfoId")
     if not CATS:
         return 0
     return min(CATS, key=lambda c: abs(float(c.get("baseWeight") or c.get("weight") or 0) - weight))["catInfoId"]
@@ -305,7 +301,7 @@ def on_1025(dec):
             # прошлый визит закрываем здесь, а не теряем при перезаписи.
             if OPEN_VISIT["t0"]:
                 finish_open_visit()
-            OPEN_VISIT.update(cid=cid, weight=round(w, 2), cat=choose_cat(cat, w), t0=time.time())
+            OPEN_VISIT.update(cid=cid, weight=round(w, 2), cat=choose_cat(w), t0=time.time())
     elif OPEN_VISIT["t0"]:
         finish_open_visit()
     else:
