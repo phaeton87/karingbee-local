@@ -67,9 +67,11 @@ print('pets:', c.execute('select cat_info_id, name, weight_kg from pets').fetcha
 EOF
 ```
 
-`baseWeight` — обычный вес кота из `cat/info`; по нему `local.py` и выбирает
-кота (ближайший к измеренному `field 8`). В `cats` важны как минимум
-`catInfoId`, `nickname`, `baseWeight`.
+Основной идентификатор кота — `catInfoId`, который лоток присылает в field 6
+отчёта `1025`; он сверяется с `cats` из `config.json`. `baseWeight` — обычный
+вес кота из `cat/info`; по нему `local.py` выбирает кота только если id из
+отчёта неизвестен (запасной вариант, может ошибиться). В `cats` важны как
+минимум `catInfoId` и `nickname`, а также `baseWeight` для запасного выбора.
 
 `zgo_app_id` / `zgo_app_sign` — необязательные константы из ответа `im/login`
 вендорского приложения. Если не заданы, `local.py` вернёт пустые строки;
@@ -247,7 +249,7 @@ cd /opt/lotok && cp docker-compose.yml.bak docker-compose.yml && docker compose 
 | Лоток после включения ничего не шлёт | нет DNS-подмены/TCP-сессии | проверить `iptables -t nat -L PREROUTING -n -v` на роутере; перезагрузить лоток |
 | В логе `REST unknown ...` | не хватает stub-ответа в `local.py` | добавить путь в `handle_rest`; форма ответа видна по вендорскому приложению |
 | В ленте только уборки, нет посещений | `eventType` не 3 (или 21) | `local.py`: `eventType: 3`; проверить запись в `state.json` |
-| Визит записан не тому коту | сработал выбор по `baseWeight` | проверить `baseWeight`/вес котов в `config.json`; `weight` в записи — измеренный вес |
+| Визит записан не тому коту | `catInfoId` из field 6 не совпал с `cats` или id неизвестен — сработал выбор по `baseWeight` | проверить `catInfoId` и `baseWeight` котов в `config.json`; `weight` в записи — измеренный вес |
 | После рестарта сервера визит не записался | `OPEN_VISIT` в памяти, рестарт посреди визита | не рестартовать во время визита; в будущем — персист |
 | Правила DNAT исчезают | NDMS сбрасывает свои таблицы | `watch.sh` должен работать (init.d), перезапустить |
 | `ExecStartPre` падает с `Bad argument '||'` | в unit нельзя shell-операторы | `redirect.sh` — отдельный скрипт (уже так) |
