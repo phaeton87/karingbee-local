@@ -20,22 +20,22 @@ your own server.
 * MQTT/TLS :21000 — local broker that relays messages between the box and lotok.
 * State and commands: RISP `1021` (all-state), `1019` (clean / flatten
   operation), periodic `1024` reports.
-* Visits: RISP `1025` — field 8 is a `float32` cat weight in kg, field 6 is
-  the box-reported `catInfoId`, and `cid` is the entry timestamp. A record
-  `{eventTime, catInfoId, weight, costTime, eventType: 3, serialNumber}` is
-  stored in `state.json` and served to lotok via
-  `POST /catbox-server/web/box/record/new`. A different `cid` with a weight
-  while a visit is open closes the previous visit and starts the next one.
+* Visits: RISP `1025` — field 8 is a `float32` cat weight in kg and `cid` is
+  the entry timestamp. A record `{eventTime, catInfoId, weight, costTime,
+  eventType: 3, serialNumber}` is stored in `state.json` and served to lotok
+  via `POST /catbox-server/web/box/record/new`. A different `cid` with a
+  weight while a visit is open closes the previous visit and starts a new one.
 * Autostart: `lotok-local.service` (systemd) and a DNS DNAT watchdog on the router.
 
 ## Limitations
 
 * No camera/video/vendor health reports — the vendor does not expose them on
   the channels we reproduce.
-* The box does not identify cats by face or mark. `local.py` uses the
-  `catInfoId` from field 6 of a `1025` report when it is present in `cats`
-  from `config.json`; an unknown id falls back to the nearest `baseWeight`,
-  which can be wrong.
+* The box does not reliably identify a cat by face or mark. `local.py`
+  picks the nearest `baseWeight` from `cat/info` for the measured weight;
+  close weights can be confused, so correct the cat manually in lotok.
+  Field 6 (`catInfoId`) is not used for this: observations did not always
+  agree with the manual assignments.
 * Restarting `local.py` in the middle of a visit loses the open visit
   (`OPEN_VISIT` is in memory).
 * Firmware updates stop: the box no longer sees the vendor update server.
