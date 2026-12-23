@@ -257,33 +257,55 @@ def parse_1025(dec):
 OPEN_VISIT = {"cid": None, "weight": None, "cat": None, "t0": None}
 
 
+def choose_cat(weight):
+    """Выбрать кота по весу: ближайший baseWeight из cat/info.
+
+    Поле 6 (catInfoId) для этого не используем: в наблюдениях оно не всегда
+    согласовывалось с ручными назначениями, а при похожем весе возможна
+    ошибка — её исправляют вручную в lotok.
+    """
+    if not CATS:
+        return 0
+    return min(CATS, key=lambda c: abs(float(c.get("baseWeight") or c.get("weight") or 0) - weight))["catInfoId"]
+
+
+def finish_open_visit():
+    """Закрыть текущий визит, записать его и очистить OPEN_VISIT."""
+    if not OPEN_VISIT["t0"]:
+        return
+    default_cat = CATS[0]["catInfoId"] if CATS else 0
+    event_time = (int(OPEN_VISIT["cid"].split("+")[0])
+                  if isinstance(OPEN_VISIT["cid"], str) and "+" in OPEN_VISIT["cid"]
+                  else int(time.time() * 1000))
+    rec = {
+        "eventTime": event_time,
+        "catInfoId": OPEN_VISIT.get("cat") or default_cat,
+        "weight": OPEN_VISIT["weight"],
+        "costTime": max(1, int(time.time() - OPEN_VISIT["t0"])),
+        "eventType": 3,  # lotok: 3 = recognised cat visit (VISIT_EVENT_TYPES)
+        "serialNumber": SERIAL,
+    }
+    ST["records"].append(rec)
+    save_state()
+    log("VISIT recorded", rec)
+    OPEN_VISIT.update(cid=None, weight=None, cat=None, t0=None)
+
+
 def on_1025(dec):
     cid, cat, has7, w = parse_1025(dec)
     if cid is None:
         return
-    if has7 and w:
+    if w is not None and w > 0:
         if OPEN_VISIT["cid"] != cid:
-            nearest = min(CATS, key=lambda c: abs(c["baseWeight"] - w)) if CATS else {"catInfoId": 0}
-            # field 6 is NOT a reliable cat id (observed always the same number),
-            # so pick the cat whose baseWeight is closest to the measured weight.
-            OPEN_VISIT.update(cid=cid, weight=round(w, 2), cat=nearest["catInfoId"], t0=time.time())
+            # Новый cid при открытом визите: следующий кот уже в лотке.
+            # Пустого 1025 между такими визитами может не быть, поэтому
+            # прошлый визит закрываем здесь, а не теряем при перезаписи.
+            if OPEN_VISIT["t0"]:
+                finish_open_visit()
+            OPEN_VISIT.update(cid=cid, weight=round(w, 2), cat=choose_cat(w), t0=time.time())
+    elif OPEN_VISIT["t0"]:
+        finish_open_visit()
     else:
-        if OPEN_VISIT["t0"]:
-            default_cat = CATS[0]["catInfoId"] if CATS else 0
-            event_time = (int(OPEN_VISIT["cid"].split("+")[0])
-                          if isinstance(OPEN_VISIT["cid"], str) and "+" in OPEN_VISIT["cid"]
-                          else int(time.time() * 1000))
-            rec = {
-                "eventTime": event_time,
-                "catInfoId": OPEN_VISIT.get("cat") or default_cat,
-                "weight": OPEN_VISIT["weight"],
-                "costTime": max(1, int(time.time() - OPEN_VISIT["t0"])),
-                "eventType": 3,  # lotok: 3 = recognised cat visit (VISIT_EVENT_TYPES)
-                "serialNumber": SERIAL,
-            }
-            ST["records"].append(rec)
-            save_state()
-            log("VISIT recorded", rec)
         OPEN_VISIT.update(cid=None, weight=None, cat=None, t0=None)
 
 
@@ -348,7 +370,6 @@ def on_state(dec):
         box["boxUseTimes"] = int(box.get("boxUseTimes") or 0) + 1
         save_state()
         log("BOX counter incremented", box["boxUseTimes"])
-
 
 def handle_mqtt(conn, addr):
     log("MQTT TCP", addr)
