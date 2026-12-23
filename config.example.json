@@ -16,6 +16,12 @@
     {"catInfoId": 1002, "userId": 100001, "nickname": "Second", "weight": 4.3, "baseWeight": 4.3, "isSure": 1}
   ],
 
+  "box": {
+    "boxUseTimes": 0,
+    "boxFullMax": 50,
+    "boxFullAlert": 25
+  },
+
   "state_path": "/opt/lotok-local/state.json",
   "log_path": "/opt/lotok-local/monitor.log",
   "cert_path": "/opt/lotok-local/cert.pem",

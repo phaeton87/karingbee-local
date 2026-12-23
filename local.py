@@ -46,6 +46,7 @@ GMT_TIMEZONE = CFG.get("gmt_timezone", "GMT+03:00")
 TZ_OFFSET_SECONDS = int(CFG.get("timezone_offset_seconds", 10800))
 ZGO_APP_ID = CFG.get("zgo_app_id", "")
 ZGO_APP_SIGN = CFG.get("zgo_app_sign", "")
+BOX_CFG = CFG.get("box") or {}
 
 STATE = CFG.get("state_path", os.path.join(BASE_DIR, "state.json"))
 LOG_PATH = CFG.get("log_path", os.path.join(BASE_DIR, "monitor.log"))
@@ -256,56 +257,97 @@ def parse_1025(dec):
 OPEN_VISIT = {"cid": None, "weight": None, "cat": None, "t0": None}
 
 
-def choose_cat(weight):
-    """Выбрать кота по весу: ближайший baseWeight из cat/info.
-
-    Поле 6 (catInfoId) для этого не используем: в наблюдениях оно не всегда
-    согласовывалось с ручными назначениями, а при похожем весе возможна
-    ошибка — её исправляют вручную в lotok.
-    """
-    if not CATS:
-        return 0
-    return min(CATS, key=lambda c: abs(float(c.get("baseWeight") or c.get("weight") or 0) - weight))["catInfoId"]
-
-
-def finish_open_visit():
-    """Закрыть текущий визит, записать его и очистить OPEN_VISIT."""
-    if not OPEN_VISIT["t0"]:
-        return
-    default_cat = CATS[0]["catInfoId"] if CATS else 0
-    event_time = (int(OPEN_VISIT["cid"].split("+")[0])
-                  if isinstance(OPEN_VISIT["cid"], str) and "+" in OPEN_VISIT["cid"]
-                  else int(time.time() * 1000))
-    rec = {
-        "eventTime": event_time,
-        "catInfoId": OPEN_VISIT.get("cat") or default_cat,
-        "weight": OPEN_VISIT["weight"],
-        "costTime": max(1, int(time.time() - OPEN_VISIT["t0"])),
-        "eventType": 3,  # lotok: 3 = recognised cat visit (VISIT_EVENT_TYPES)
-        "serialNumber": SERIAL,
-    }
-    ST["records"].append(rec)
-    save_state()
-    log("VISIT recorded", rec)
-    OPEN_VISIT.update(cid=None, weight=None, cat=None, t0=None)
-
-
 def on_1025(dec):
     cid, cat, has7, w = parse_1025(dec)
     if cid is None:
         return
-    if w is not None and w > 0:
+    if has7 and w:
         if OPEN_VISIT["cid"] != cid:
-            # Новый cid при открытом визите: следующий кот уже в лотке.
-            # Пустого 1025 между такими визитами может не быть, поэтому
-            # прошлый визит закрываем здесь, а не теряем при перезаписи.
-            if OPEN_VISIT["t0"]:
-                finish_open_visit()
-            OPEN_VISIT.update(cid=cid, weight=round(w, 2), cat=choose_cat(w), t0=time.time())
-    elif OPEN_VISIT["t0"]:
-        finish_open_visit()
+            nearest = min(CATS, key=lambda c: abs(c["baseWeight"] - w)) if CATS else {"catInfoId": 0}
+            # field 6 is NOT a reliable cat id (observed always the same number),
+            # so pick the cat whose baseWeight is closest to the measured weight.
+            OPEN_VISIT.update(cid=cid, weight=round(w, 2), cat=nearest["catInfoId"], t0=time.time())
     else:
+        if OPEN_VISIT["t0"]:
+            default_cat = CATS[0]["catInfoId"] if CATS else 0
+            event_time = (int(OPEN_VISIT["cid"].split("+")[0])
+                          if isinstance(OPEN_VISIT["cid"], str) and "+" in OPEN_VISIT["cid"]
+                          else int(time.time() * 1000))
+            rec = {
+                "eventTime": event_time,
+                "catInfoId": OPEN_VISIT.get("cat") or default_cat,
+                "weight": OPEN_VISIT["weight"],
+                "costTime": max(1, int(time.time() - OPEN_VISIT["t0"])),
+                "eventType": 3,  # lotok: 3 = recognised cat visit (VISIT_EVENT_TYPES)
+                "serialNumber": SERIAL,
+            }
+            ST["records"].append(rec)
+            save_state()
+            log("VISIT recorded", rec)
         OPEN_VISIT.update(cid=None, weight=None, cat=None, t0=None)
+
+
+# ---- waste-bin counter -----------------------------------------------------
+# lotok reads GET /catbox-server/box/config/box-use-times/ and shows
+# uses / boxFullMax.  The vendor cloud keeps the counter server-side; here we
+# keep it in state.json and count every entry into a cleaning (w_mode 2) or
+# flatten (w_mode 3) cycle seen in 1021/1024 reports.  Initial value comes
+# from config.json ("box") so a counter carried over from the vendor cloud
+# survives the switch; "reset" (PUT .../box-use-times/reset) zeroes it.
+LAST_W_MODE = None
+
+
+def _cfg_int(key, default):
+    try:
+        return int(BOX_CFG.get(key, default))
+    except (TypeError, ValueError):
+        return default
+
+
+def box_state():
+    box = ST.get("box")
+    if not isinstance(box, dict):
+        box = {
+            "boxUseTimes": _cfg_int("boxUseTimes", 0),
+            "boxUseTimesResetTime": BOX_CFG.get("boxUseTimesResetTime"),
+            "boxFullMax": _cfg_int("boxFullMax", 50),
+            "boxFullAlert": _cfg_int("boxFullAlert", 25),
+        }
+        ST["box"] = box
+        save_state()
+    return box
+
+
+def box_payload():
+    box = box_state()
+    uses = int(box.get("boxUseTimes") or 0)
+    max_uses = int(box.get("boxFullMax") or 0)
+    return {
+        "boxUseTimes": uses,
+        "boxUseTimesResetTime": box.get("boxUseTimesResetTime"),
+        "boxFullMax": max_uses or None,
+        "boxFullAlert": box.get("boxFullAlert"),
+        "percentage": round(uses * 100 / max_uses) if max_uses else None,
+    }
+
+
+def on_state(dec):
+    global LAST_W_MODE
+    if not isinstance(dec, dict):
+        return
+    if dec.get("risp_cmd") not in (1021, 1024):
+        return
+    if dec.get("risp_attr") == 1:
+        return  # our own request_state request, not a report
+    w = dec.get("w_mode")
+    if not isinstance(w, int):
+        return
+    prev, LAST_W_MODE = LAST_W_MODE, w
+    if w in (2, 3) and prev != w:
+        box = box_state()
+        box["boxUseTimes"] = int(box.get("boxUseTimes") or 0) + 1
+        save_state()
+        log("BOX counter incremented", box["boxUseTimes"])
 
 
 def handle_mqtt(conn, addr):
@@ -335,6 +377,7 @@ def handle_mqtt(conn, addr):
                 log("MQTT PUBLISH", topic, "qos", qos, "pid", pid, "decoded", dec)
                 if isinstance(dec, dict):
                     on_1025(dec)
+                    on_state(dec)
                 forward(topic, payload, conn)
             elif t == 8:
                 pid = struct.unpack(">H", body[:2])[0]
@@ -510,12 +553,20 @@ def handle_rest(conn, addr):
                 "gmtTimeZone": GMT_TIMEZONE, "offsetSeconds": TZ_OFFSET_SECONDS, "dst": 0,
                 "sensorSwitch": 1, "cameraSwitch": 1, "lightSwitch": None, "lazyTime": 60,
                 "controlBoardSwitch": 0, "uplogSwitch": 0, "uplogLevel": 1, "videoPushFlag": 1,
-                "forcedUpgradeSwitch": 0, "weighUnit": 0, "litterType": 0, "boxUseTimes": 0,
+                "forcedUpgradeSwitch": 0, "weighUnit": 0, "litterType": 0, "boxUseTimes": box_state()["boxUseTimes"],
                 "boxFullAlertSwitch": 0, "taskConfigList": [], "disturbTimeConfigList": [],
                 "lightTimeConfigList": [], "boxFunctionVOList": [], "notifyConfigList": None,
                 "boxColor": None, "silenceUpgradeSwitch": 1}, "success": True}))
             return
         if path == "/catbox-server/box/config/box-use-times/":
+            conn.sendall(json_resp({"code": 0, "data": box_payload()}))
+            return
+        if method == "PUT" and path == "/catbox-server/box/config/box-use-times/reset":
+            box = box_state()
+            box["boxUseTimes"] = 0
+            box["boxUseTimesResetTime"] = int(time.time() * 1000)
+            save_state()
+            log("BOX counter reset")
             conn.sendall(json_resp({"code": 0, "data": {}}))
             return
         if path == "/catbox-server/app/deodorant-block/status":
