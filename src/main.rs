@@ -184,7 +184,7 @@ async fn main() -> Result<()> {
             } else {
                 "new"
             },
-            store.data["records"].as_array().unwrap().len(),
+            store.record_count(),
             store.data["_kb_visit"].is_object(),
             store.data["_kb_mode"].is_number()
         );
