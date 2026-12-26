@@ -68,6 +68,20 @@ python3 -B -m unittest discover -s tests
 python3 -B tests/parity.py target/release/karingbee-local
 ```
 
+The gateway keeps the original JSON for each record and indexes timestamps.
+It selects just the requested page and streams updates through a synced,
+atomically replaced file. The original on-disk order and opaque fields survive.
+An external file change triggers a reload on the next history query or mutation.
+
+On Linux, run [`tests/memory.py`](tests/memory.py) with paths to the old
+and new release binaries inside a container with `--network none`. It needs
+OpenSSL, writable temporary storage and access to the child process in `/proc`.
+For 59 and 1,500 synthetic rows it alternates three runs per build, each with
+35 HTTPS page requests, 30 MQTT/TLS reports and three visits including retries.
+Output includes medians in KiB and milliseconds. PSS + SwapPss sampling at
+approximately 2 ms can miss short peaks. The kernel RSS high water mark is
+reported separately. Write latency includes disk synchronization.
+
 Before switching, back up the unit, certificate, configuration, key and state.
 Wait until no visit or cycle is open. Install the release binary next to the
 existing configuration and run it with `--check` and the same

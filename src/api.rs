@@ -114,37 +114,6 @@ fn dispatch(app: &Gateway, method: &str, path: &str, input: Value) -> Result<Val
             success(json!({}))
         }
         "/catbox-server/app/deodorant-block/status" => success(json!({})),
-        "/catbox-server/web/box/record/new" => {
-            let mut state = app.store.lock().unwrap();
-            state.reload()?;
-            let mut records: Vec<_> = state.data["records"].as_array().unwrap().iter().collect();
-            if integer(&input["messageType"], 0) == 1 {
-                records.clear()
-            }
-            let before = integer(&input["eventTime"], 0);
-            if before > 0 {
-                records.retain(|r| integer(&r["eventTime"], 0) < before);
-            }
-            records.sort_by_key(|r| std::cmp::Reverse(integer(&r["eventTime"], 0)));
-            let size = integer(&input["size"], 30);
-            let mut limit = match size {
-                0 => 30,
-                ..0 => records.len().saturating_sub(size.unsigned_abs() as usize),
-                _ => size as usize,
-            };
-            // The only cursor the caller can send is a timestamp. Keep ties on
-            // the same page, or the strict next-page filter loses their tail.
-            if input.get("eventTime").is_some() && limit > 0 {
-                while limit < records.len()
-                    && integer(&records[limit - 1]["eventTime"], 0)
-                        == integer(&records[limit]["eventTime"], 0)
-                {
-                    limit += 1;
-                }
-            }
-            records.truncate(limit);
-            success(json!({"records":records}))
-        }
         _ => {
             app.log("REST unknown");
             success(json!({}))
@@ -201,16 +170,39 @@ async fn request<S: AsyncRead + Unpin>(io: &mut S) -> Result<(String, String, Va
     Ok((method, path, body))
 }
 
+fn response(app: &Gateway, method: &str, path: &str, input: Value) -> Result<Vec<u8>> {
+    if path == "/catbox-server/web/box/record/new" {
+        #[derive(serde::Serialize)]
+        struct Response<T> {
+            code: u8,
+            data: T,
+        }
+        #[derive(serde::Serialize)]
+        struct Page<T> {
+            records: T,
+        }
+        let mut state = app.store.lock().unwrap();
+        let records = state.page(&input)?;
+        return Ok(serde_json::to_vec(&Response {
+            code: 0,
+            data: Page { records },
+        })?);
+    }
+    Ok(serde_json::to_vec(&dispatch(app, method, path, input)?)?)
+}
+
 pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut io: S, app: &Gateway) -> Result<()> {
     let (method, path, input) = request(&mut io).await?;
-    let (status, value) = match dispatch(app, &method, &path, input) {
+    let (status, body) = match response(app, &method, &path, input) {
         Ok(v) => ("200 OK", v),
         Err(_) => {
             app.log("REST state error");
-            ("500 Internal Server Error", json!({"code":500}))
+            (
+                "500 Internal Server Error",
+                serde_json::to_vec(&json!({"code":500}))?,
+            )
         }
     };
-    let body = serde_json::to_vec(&value)?;
     let head = format!(
         "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
