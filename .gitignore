@@ -11,3 +11,7 @@ monitor.log
 server.ext
 __pycache__/
 *.pyc
+
+# Cargo and private state transactions
+/target/
+.kb-state-*.tmp
