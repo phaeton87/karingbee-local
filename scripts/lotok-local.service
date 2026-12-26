@@ -1,5 +1,5 @@
 [Unit]
-Description=karingbee-local: local fake cloud for KaringBee C10 (DNS/MQTT/REST)
+Description=karingbee-local: local gateway for KaringBee C10 (DNS/MQTT/REST)
 After=network-online.target
 Wants=network-online.target
 
@@ -8,7 +8,7 @@ Type=simple
 WorkingDirectory=/opt/lotok-local
 Environment=KARINGBEE_CONFIG=/opt/lotok-local/config.json
 ExecStartPre=/opt/lotok-local/scripts/redirect.sh
-ExecStart=/usr/bin/python3 /opt/lotok-local/local.py
+ExecStart=/opt/lotok-local/karingbee-local
 Restart=always
 RestartSec=2
 
